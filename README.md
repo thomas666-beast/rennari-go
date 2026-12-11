@@ -540,4 +540,4 @@ The tests start real servers with `httptest`, so they need no network. To try th
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT.
