@@ -54,18 +54,20 @@ func TestDecodePerlFixtures(t *testing.T) {
 }
 
 func TestRoundTrip(t *testing.T) {
-	id := int64(42)
-	off := int64(7)
-	bytes, err := Encode("chat", map[string]interface{}{"text": "hi"}, EncodeOptions{ID: &id, Offset: &off, Namespace: "/chat"})
-	if err != nil {
-		t.Fatalf("encode: %v", err)
-	}
-	frame, err := Decode(bytes, DecodeOptions{})
-	if err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if !frame.HasID || frame.ID != 42 || !frame.HasOffset || frame.Offset != 7 || frame.Namespace != "/chat" {
-		t.Errorf("round-trip mismatch: %+v", frame)
+	for _, serializer := range []string{"msgpack", "json"} {
+		id := int64(42)
+		off := int64(7)
+		bytes, err := Encode("chat", map[string]interface{}{"text": "hi"}, EncodeOptions{Serializer: serializer, ID: &id, Offset: &off, Namespace: "/chat"})
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		frame, err := Decode(bytes, DecodeOptions{Serializer: serializer})
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if !frame.HasID || frame.ID != 42 || !frame.HasOffset || frame.Offset != 7 || frame.Namespace != "/chat" {
+			t.Errorf("%s round-trip mismatch: %+v", serializer, frame)
+		}
 	}
 }
 
@@ -78,6 +80,10 @@ func TestDecodeRejects(t *testing.T) {
 		{"empty", []byte{}, ""},
 		{"garbage", []byte{0xff, 0xff, 0xff}, ""},
 		{"json not map", []byte(`[1,2,3]`), "json"},
+		{"missing data", []byte(`{"e":"ping"}`), "json"},
+		{"bad id", []byte(`{"e":"ping","d":null,"id":"x"}`), "json"},
+		{"negative offset", []byte(`{"e":"ping","d":null,"o":-1}`), "json"},
+		{"bad namespace", []byte(`{"e":"ping","d":null,"n":"chat"}`), "json"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -86,6 +92,31 @@ func TestDecodeRejects(t *testing.T) {
 				t.Errorf("expected error")
 			}
 		})
+	}
+}
+
+func TestDecimalStrings(t *testing.T) {
+	frame, err := Decode([]byte(`{"e":"ping","d":{},"id":"0007","o":"3"}`), DecodeOptions{Serializer: "json"})
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !frame.HasID || frame.ID != 7 || !frame.HasOffset || frame.Offset != 3 {
+		t.Errorf("got %+v", frame)
+	}
+}
+
+func TestToInt64(t *testing.T) {
+	good := []interface{}{int8(7), uint8(7), int64(7), float64(7), "7", "0007"}
+	for _, v := range good {
+		if n, ok := ToInt64(v); !ok || n != 7 {
+			t.Errorf("ToInt64(%#v) = %d, %v", v, n, ok)
+		}
+	}
+	bad := []interface{}{nil, "", "abc", "-1", 1.5, float64(-1), uint64(1 << 63), true}
+	for _, v := range bad {
+		if _, ok := ToInt64(v); ok {
+			t.Errorf("ToInt64(%#v) should fail", v)
+		}
 	}
 }
 

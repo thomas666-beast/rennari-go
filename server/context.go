@@ -6,8 +6,14 @@ type Context struct {
 	Namespace string
 }
 
-func (c *Context) ID() int64           { return c.connID }
-func (c *Context) Nsp() string         { return c.Namespace }
+func (c *Context) ID() int64   { return c.connID }
+func (c *Context) Nsp() string { return c.Namespace }
+
+// Identity returns the identity produced by the auth callback.
+func (c *Context) Identity() interface{} { return c.srv.identityOf(c.connID) }
+
+// Close closes this connection with the given WebSocket close code.
+func (c *Context) Close(code int) { c.srv.closeByID(c.connID, code) }
 
 func (c *Context) Join(room string) *Context {
 	c.srv.namespace(c.Namespace).join(c.connID, room)

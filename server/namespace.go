@@ -54,6 +54,22 @@ func (n *Namespace) detach(id int64) {
 	}
 }
 
+// rebind moves a resumed session's membership and rooms to a new connection id.
+func (n *Namespace) rebind(oldID, newID int64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.connections[oldID]; ok {
+		delete(n.connections, oldID)
+		n.connections[newID] = struct{}{}
+	}
+	for _, members := range n.rooms {
+		if _, ok := members[oldID]; ok {
+			delete(members, oldID)
+			members[newID] = struct{}{}
+		}
+	}
+}
+
 func (n *Namespace) join(id int64, room string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()

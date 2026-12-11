@@ -1,6 +1,6 @@
 module github.com/thomas666-beast/rennari-go
 
-go 1.26.8
+go 1.22
 
 require (
 	github.com/gorilla/websocket v1.5.3

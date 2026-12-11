@@ -4,15 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 
 	"github.com/vmihailenco/msgpack/v5"
 )
 
-const (
-	DefaultMaxBytes = 64 * 1024
-)
+const DefaultMaxBytes = 64 * 1024
 
 var (
 	eventRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
@@ -141,7 +140,7 @@ func Decode(bytes []byte, opts DecodeOptions) (*Frame, error) {
 	frame := &Frame{Event: event, Data: dRaw}
 
 	if v, ok := raw["id"]; ok {
-		idInt, ok := toInt64(v)
+		idInt, ok := ToInt64(v)
 		if !ok || !ValidID(idInt) {
 			return nil, errors.New("decode: invalid id")
 		}
@@ -150,7 +149,7 @@ func Decode(bytes []byte, opts DecodeOptions) (*Frame, error) {
 	}
 
 	if v, ok := raw["o"]; ok {
-		offInt, ok := toInt64(v)
+		offInt, ok := ToInt64(v)
 		if !ok || !ValidOffset(offInt) {
 			return nil, errors.New("decode: invalid offset")
 		}
@@ -169,7 +168,10 @@ func Decode(bytes []byte, opts DecodeOptions) (*Frame, error) {
 	return frame, nil
 }
 
-func toInt64(v interface{}) (int64, bool) {
+// ToInt64 converts a decoded wire number to int64. MessagePack decodes small
+// integers as int8/uint8/..., JSON decodes numbers as float64, and the Perl
+// implementation may send decimal strings such as "0007".
+func ToInt64(v interface{}) (int64, bool) {
 	switch n := v.(type) {
 	case int:
 		return int64(n), true
@@ -182,6 +184,9 @@ func toInt64(v interface{}) (int64, bool) {
 	case int64:
 		return n, true
 	case uint:
+		if uint64(n) > math.MaxInt64 {
+			return 0, false
+		}
 		return int64(n), true
 	case uint8:
 		return int64(n), true
@@ -190,12 +195,35 @@ func toInt64(v interface{}) (int64, bool) {
 	case uint32:
 		return int64(n), true
 	case uint64:
-		return int64(n), true
-	case float64:
-		if n == float64(int64(n)) {
-			return int64(n), true
+		if n > math.MaxInt64 {
+			return 0, false
 		}
-		return 0, false
+		return int64(n), true
+	case float32:
+		return floatToInt64(float64(n))
+	case float64:
+		return floatToInt64(n)
+	case string:
+		if n == "" || len(n) > 20 {
+			return 0, false
+		}
+		for i := 0; i < len(n); i++ {
+			if n[i] < '0' || n[i] > '9' {
+				return 0, false
+			}
+		}
+		parsed, err := strconv.ParseInt(n, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
 	}
 	return 0, false
+}
+
+func floatToInt64(n float64) (int64, bool) {
+	if n < 0 || n != math.Trunc(n) || n > 1<<53 {
+		return 0, false
+	}
+	return int64(n), true
 }
